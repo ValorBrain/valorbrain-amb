@@ -159,19 +159,21 @@ class GatewayLLM(LLM):
         payload.update(self._extra_body)
         body = json.dumps(payload).encode("utf-8")
 
-        req = urllib.request.Request(
-            url,
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                # opencode.ai's edge 403s the default "Python-urllib/3.x" UA
-                # (WAF) while the same request from curl passes — send a
-                # neutral client UA instead.
-                "User-Agent": os.environ.get("OMB_GATEWAY_USER_AGENT", "amb-gateway/1.0"),
-                **({"Authorization": f"Bearer {self._key}"} if self._key else {}),
-            },
-            method="POST",
-        )
+        headers = {
+            "Content-Type": "application/json",
+            # opencode.ai's edge 403s the default "Python-urllib/3.x" UA
+            # (WAF) while the same request from curl passes — send a
+            # neutral client UA instead.
+            "User-Agent": os.environ.get("OMB_GATEWAY_USER_AGENT", "amb-gateway/1.0"),
+            **({"Authorization": f"Bearer {self._key}"} if self._key else {}),
+        }
+        # OpenCode Go (opencode.ai/zen/go) requires an explicit session header
+        # since 2026-09; without it every request is a 400 MissingSessionID.
+        session_id = os.environ.get("OMB_GATEWAY_SESSION_ID", "").strip()
+        if session_id and "opencode.ai" in self._base:
+            headers["x-opencode-session"] = session_id
+
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
 
         with urllib.request.urlopen(req, timeout=180) as resp:
             data = json.loads(resp.read().decode("utf-8"))
